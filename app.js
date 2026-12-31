@@ -107,13 +107,17 @@ function showPair(msg = "") {
     const phone = document.getElementById("phone").value.trim();
     const $m = document.getElementById("msg");
     if (code.length !== 6) { $m.textContent = "숫자 6개를 넣어 주세요."; return; }
+    let pc;
+    try { pc = await getDoc(doc(db, "pairCodes", code)); }
+    catch (e) { $m.textContent = "숫자를 확인하지 못했어요. Firebase 접근 규칙이 최신인지(게시를 눌렀는지) 확인해 주세요. (" + (e.code || e.message) + ")"; return; }
+    if (!pc.exists()) { $m.textContent = "이 숫자는 없어요. 어르신 폰에 지금 보이는 숫자인지 확인하시거나, 어르신 폰에서 숫자를 다시 만들어 주세요."; return; }
+    const exp = pc.data().expires && pc.data().expires.toMillis ? pc.data().expires.toMillis() : 0;
+    if (exp && exp < Date.now()) { $m.textContent = "숫자를 만든 지 10분이 지났어요. 어르신 폰에서 '연결 숫자 만들기'를 다시 눌러 주세요."; return; }
     try {
-      const pc = await getDoc(doc(db, "pairCodes", code));
-      if (!pc.exists()) { $m.textContent = "숫자가 맞지 않거나 시간이 지났어요. 어르신 폰에서 숫자를 다시 만들어 주세요."; return; }
       await setDoc(doc(db, "families", pc.data().fid, "requests", me.uid), { name: name.slice(0, 40), phone: phone.slice(0, 20), code, at: serverTimestamp() });
       $app.innerHTML = `<h1>요청을 보냈어요</h1><p>어르신 폰에서 <b>'허락하기'</b>를 눌러 주시면 바로 연결돼요.</p><p class="muted">어르신 폰은 '가족 연결' 화면을 열어 두면 10초 안에 요청이 떠요.</p>`;
     } catch (e) {
-      $m.textContent = "숫자가 맞지 않거나 시간이 지났어요. (" + (e.code || e.message) + ")";
+      $m.textContent = "연결 요청을 보내지 못했어요. 숫자 시간이 막 지났을 수 있어요. 어르신 폰에서 숫자를 다시 만들어 주세요. (" + (e.code || e.message) + ")";
     }
   };
 }

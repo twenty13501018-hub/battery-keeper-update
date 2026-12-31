@@ -10,7 +10,8 @@ service cloud.firestore {
 
     // 연결 숫자: 어르신 폰만 만들고 지운다. 숫자를 아는 사람은 한 개를 읽을 수 있다(10분 뒤 만료).
     match /pairCodes/{code} {
-      allow get: if signedIn() && resource.data.expires > request.time;
+      // 숫자 하나를 읽는 것은 로그인한 사람이면 된다 (목록은 못 봄). 없는 숫자·지난 숫자를 화면에서 구분하려고.
+      allow get: if signedIn();
       allow create: if signedIn() && request.resource.data.fid == request.auth.uid
                     && request.resource.data.expires < request.time + duration.value(15, 'm');
       allow update: if signedIn() && resource.data.fid == request.auth.uid
@@ -30,12 +31,15 @@ service cloud.firestore {
 
       // 연결 요청: 숫자가 맞고 만료 전일 때만 만들 수 있다. 어르신이 허락해야 members 에 들어간다.
       match /requests/{uid} {
-        allow create: if signedIn() && uid == request.auth.uid
-                      && get(/databases/$(database)/documents/pairCodes/$(request.resource.data.code)).data.fid == fid
-                      && get(/databases/$(database)/documents/pairCodes/$(request.resource.data.code)).data.expires > request.time
-                      && request.resource.data.keys().hasOnly(['name', 'phone', 'code', 'at'])
-                      && request.resource.data.name is string && request.resource.data.name.size() <= 40
-                      && request.resource.data.phone is string && request.resource.data.phone.size() <= 20;
+        function validReq() {
+          let pcDoc = get(/databases/$(database)/documents/pairCodes/$(request.resource.data.code));
+          return pcDoc.data.fid == fid && pcDoc.data.expires > request.time
+              && request.resource.data.keys().hasOnly(['name', 'phone', 'code', 'at'])
+              && request.resource.data.name is string && request.resource.data.name.size() <= 40
+              && request.resource.data.phone is string && request.resource.data.phone.size() <= 20;
+        }
+        // 다시 보내기(이미 보낸 요청 고치기)도 같은 조건으로 된다
+        allow create, update: if signedIn() && uid == request.auth.uid && validReq();
         allow read, delete: if isSenior(fid) || (signedIn() && uid == request.auth.uid);
       }
 
