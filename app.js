@@ -42,6 +42,12 @@ const shiftLabel = (sh, d) => !sh.pat ? "" : (sh.over || {})[String(d)] ? (isWor
 async function saveShift(sh) {
   await setDoc(doc(db, "families", famId, "settings", "shift"), { pat: sh.pat, start: sh.start, over: sh.over || {}, updatedAt: serverTimestamp(), updatedBy: me.uid });
 }
+async function setRangeOverride(a, b, work) {
+  if (b < a) [a, b] = [b, a];
+  const over = { ...(shift.over || {}) };
+  for (let d = a; d <= b; d++) { delete over[String(d)]; if (work !== null && work !== baseWork(shift, d)) over[String(d)] = work ? "W" : "O"; }
+  await saveShift({ ...shift, over });
+}
 async function setDayOverride(d, work) {
   const over = { ...(shift.over || {}) };
   delete over[String(d)];
@@ -199,6 +205,7 @@ function bindEvents() {
   document.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => { editing = events.find(e => e.id === b.dataset.edit) || null; view = "edit"; render(); });
 }
 
+let rangeDraft = null;
 function renderCal() {
   const t = today();
   if (!calMonth) { const [y, m] = ymd(t); calMonth = [y, m]; }
@@ -209,23 +216,55 @@ function renderCal() {
     const evs = events.filter(e => e.date === iso(d));
     const sl = shiftLabel(shift, d), chg = !!(shift.over || {})[String(d)];
     const bg = shift.pat ? (isWork(shift, d) ? "#eef3ff" : "#eaf6ee") : (d === t ? "#f3f3f3" : "transparent");
-    cells += `<div data-day="${d}" class="${d === selDay ? "sel" : ""}" style="background:${bg};${chg ? "box-shadow:inset 0 0 0 2px #e08a00" : ""}">${d - first + 1}${sl ? `<span style="display:block;font-size:12px;color:${chg ? "#e08a00" : isWork(shift, d) ? "#0b4fc4" : "#0a7d32"}">${sl}</span>` : ""}${evs.length ? `<span class="tag">${esc(evs[0].title.slice(0, 4))}${evs.length > 1 ? "+" : ""}</span>` : ""}</div>`;
+    cells += `<div data-day="${d}" class="${d === selDay ? "sel" : ""}" style="background:${bg};${chg ? "box-shadow:inset 0 0 0 2px #e08a00" : ""}">${d - first + 1}${chg ? "★" : ""}${sl ? `<span style="display:block;font-size:12px;color:${chg ? "#e08a00" : isWork(shift, d) ? "#0b4fc4" : "#0a7d32"}">${sl}</span>` : ""}${evs.length ? `<span class="tag">${esc(evs[0].title.slice(0, 4))}${evs.length > 1 ? "+" : ""}</span>` : ""}</div>`;
   }
   const dayEvs = events.filter(e => e.date === iso(selDay));
+  const chgSel = !!(shift.over || {})[String(selDay)], wkSel = shift.pat ? isWork(shift, selDay) : false, future = selDay >= t;
+  const stText = !shift.pat ? "" : chgSel ? (wkSel ? "원래 쉬는 날인데 일하는 날로 바꿨어요" : "원래 일하는 날인데 쉬는 날로 바꿨어요") : (wkSel ? "근무하는 날이에요" : "쉬는 날이에요");
+  if (!rangeDraft) rangeDraft = { a: Math.max(selDay, t), b: Math.max(selDay, t) + 2, mode: 0 };
   $app.innerHTML = `
     <div class="row"><button class="small" id="back">‹ 돌아가기</button><h1 class="grow" style="text-align:center">${y}년 ${m}월</h1><button class="small" id="prev">‹</button><button class="small" id="next">›</button></div>
+    <div class="row"><button class="primary grow" id="addTop">+ 일정 넣기</button><button class="grow" id="shiftTop" style="background:#fff;border:2px solid #111">근무 패턴</button></div>
     <div class="cal">${cells}</div>
-    <div class="row"><h2 class="grow">${dayName(selDay)}</h2><button class="small primary" id="add">+ 이날 일정 추가</button></div>
-    ${shift.pat ? `<div class="row"><div class="grow">${(shift.over || {})[String(selDay)] ? (isWork(shift, selDay) ? "원래 쉬는 날인데 근무로 바꿨어요" : "원래 근무하는 날인데 쉬는 날로 바꿨어요") : (isWork(shift, selDay) ? "근무하는 날" : "쉬는 날")}</div>
-      <button class="small ${(shift.over || {})[String(selDay)] ? "" : "ok"}" id="toggleDay">${(shift.over || {})[String(selDay)] ? "원래대로" : (baseWork(shift, selDay) ? "이날 쉬어요" : "이날 일해요")}</button></div>` : ""}
-    ${dayEvs.length ? dayEvs.map(evHtml).join("") : `<p class="muted">이날은 일정이 없어요.</p>`}`;
-  document.getElementById("back").onclick = () => { view = "home"; render(); };
+    <p class="muted">날짜를 누르면 그날 쉬기·일하기, 일정 넣기를 바로 할 수 있어요.${shift.pat ? " ★ = 바꾼 날" : ""}</p>
+    <div id="dayPanel" class="ev" style="border:2px solid #0b4fc4">
+      <h2 style="margin-top:0">${dayName(selDay)}</h2>
+      ${shift.pat ? `<p style="font-weight:700;color:${chgSel ? "#e08a00" : wkSel ? "#0b4fc4" : "#0a7d32"}">${stText}</p>
+        ${future ? `<div class="row"><button class="grow ${wkSel ? "primary" : ""}" id="dayW">${wkSel ? "✓ 일하는 날" : "일하는 날로"}</button><button class="grow ${!wkSel ? "ok" : ""}" id="dayO">${!wkSel ? "✓ 쉬는 날" : "쉬는 날로"}</button></div>
+        ${chgSel ? `<button class="full" id="dayBack" style="margin-top:8px">원래대로 (${baseWork(shift, selDay) ? "일하는 날" : "쉬는 날"})</button>` : ""}
+        <p class="muted">그날만 바뀌어요. 근무 순서는 밀리지 않고, '근무하는 날만' 모닝콜도 따라가요.</p>` : ""}`
+        : `<button class="small" id="shiftSet">근무 패턴 정하기 ›</button>`}
+      ${future ? `<button class="primary full" id="add" style="margin-top:8px">+ 이날 일정 넣기</button>` : ""}
+      ${dayEvs.length ? dayEvs.map(evHtml).join("") : `<p class="muted">이날 일정: 없어요</p>`}
+    </div>
+    ${shift.pat ? `<h2>여러 날 바꾸기 (휴가)</h2>
+      <div class="row"><label class="grow">시작하는 날<input type="date" id="ra" value="${iso(rangeDraft.a)}"></label><label class="grow">끝나는 날<input type="date" id="rb" value="${iso(rangeDraft.b)}"></label></div>
+      <div class="row">${["모두 쉬어요 (휴가)", "모두 일해요", "원래대로"].map((n, i) => `<button class="small grow ${rangeDraft.mode === i ? "primary" : ""}" data-rm="${i}">${n}</button>`).join("")}</div>
+      <button class="ok full" id="rsave" style="margin-top:8px">${rangeDraft.b - rangeDraft.a + 1}일 저장하기</button>` : ""}`;
+  document.getElementById("back").onclick = () => { view = "home"; rangeDraft = null; render(); };
   document.getElementById("prev").onclick = () => { calMonth = m === 1 ? [y - 1, 12] : [y, m - 1]; render(); };
   document.getElementById("next").onclick = () => { calMonth = m === 12 ? [y + 1, 1] : [y, m + 1]; render(); };
-  document.getElementById("add").onclick = () => { editing = { date: iso(selDay) }; view = "edit"; render(); };
-  const tg = document.getElementById("toggleDay");
-  if (tg) tg.onclick = () => setDayOverride(selDay, (shift.over || {})[String(selDay)] ? null : !baseWork(shift, selDay));
-  document.querySelectorAll("[data-day]").forEach(c => c.onclick = () => { selDay = Number(c.dataset.day); render(); });
+  document.getElementById("addTop").onclick = () => { editing = { date: iso(Math.max(selDay, t)) }; view = "edit"; render(); };
+  const goShift = () => { shiftDraft = null; view = "shift"; render(); };
+  document.getElementById("shiftTop").onclick = goShift;
+  const ss = document.getElementById("shiftSet"); if (ss) ss.onclick = goShift;
+  const ad = document.getElementById("add"); if (ad) ad.onclick = () => { editing = { date: iso(selDay) }; view = "edit"; render(); };
+  const setW = w => setDayOverride(selDay, w === baseWork(shift, selDay) ? null : w);
+  const dw = document.getElementById("dayW"), dof = document.getElementById("dayO"), db2 = document.getElementById("dayBack");
+  if (dw) dw.onclick = () => setW(true);
+  if (dof) dof.onclick = () => setW(false);
+  if (db2) db2.onclick = () => setDayOverride(selDay, null);
+  const ra = document.getElementById("ra"), rb = document.getElementById("rb");
+  if (ra) ra.onchange = e => { if (e.target.value) { rangeDraft.a = fromIso(e.target.value); if (rangeDraft.b < rangeDraft.a) rangeDraft.b = rangeDraft.a; render(); } };
+  if (rb) rb.onchange = e => { if (e.target.value) { rangeDraft.b = fromIso(e.target.value); if (rangeDraft.b < rangeDraft.a) rangeDraft.a = rangeDraft.b; render(); } };
+  document.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { rangeDraft.mode = Number(b.dataset.rm); render(); });
+  const rs = document.getElementById("rsave");
+  if (rs) rs.onclick = async () => {
+    if (rangeDraft.b - rangeDraft.a > 61) { alert("두 달까지만 한 번에 바꿀 수 있어요."); return; }
+    await setRangeOverride(rangeDraft.a, rangeDraft.b, rangeDraft.mode === 2 ? null : rangeDraft.mode === 1); rangeDraft = null;
+  };
+  document.querySelectorAll("[data-day]").forEach(c => c.onclick = () => { selDay = Number(c.dataset.day); rangeDraft = null; render();
+    const p = document.getElementById("dayPanel"); if (p) p.scrollIntoView({ behavior: "smooth", block: "start" }); });
   bindEvents();
 }
 
@@ -289,7 +328,9 @@ function renderShift() {
     ${custom ? `<p class="muted">한 바퀴 ${d.pat.length}일 · 칸을 누르면 근무와 휴무가 바뀌어요</p>
       <div style="display:grid;grid-template-columns:repeat(${d.pat.length},1fr);gap:3px">${[...d.pat].map((c, i) => `<button class="small ${c === "W" ? "primary" : ""}" data-i="${i}">${i + 1}<br>${c === "W" ? "근무" : "휴무"}</button>`).join("")}</div>
       <div class="row" style="margin-top:8px"><button class="small" id="minus">하루 빼기</button><button class="small" id="plus">하루 더하기</button></div>` : ""}
-    <label>첫 근무일 (패턴이 시작하는 날)</label><input type="date" id="start" value="${iso(d.start)}">
+    <h2>첫 근무일은 언제예요?</h2>
+    <div class="row"><button class="small grow ${d.start === t ? "primary" : ""}" id="sToday">오늘</button><button class="small grow ${d.start === t + 1 ? "primary" : ""}" id="sTom">내일</button><input type="date" id="start" class="grow" style="width:auto" value="${iso(d.start)}"></div>
+    <div class="ev" style="border:2px solid #0b4fc4"><b>${dayName(d.start)}부터</b><br>${[...Array(6)].map((_, i) => { const x = d.start + i; return `${ymd(x)[1]}/${ymd(x)[2]}(${DOW[dowOf(x)]}) ${baseWork(d, x) ? "근무" : "휴무"}`; }).join(" · ")} …</div>
     <h2>바꾼 날 (휴가·대근)</h2>
     ${overs.length ? overs.map(([k, v]) => `<div class="ev row"><div class="grow"><b>${dayName(k)}</b> <span class="warn">${v === "O" ? "근무 → 휴가" : "휴무 → 근무"}</span></div><button class="small danger" data-del="${k}">지우기</button></div>`).join("") : `<p class="muted">없어요</p>`}
     <div class="row"><input type="date" id="odate" class="grow" style="width:auto"><button class="small" id="oadd">이날 바꾸기</button></div>
@@ -305,6 +346,8 @@ function renderShift() {
   const mi = document.getElementById("minus"), pl = document.getElementById("plus");
   if (mi) mi.onclick = () => { if (d.pat.length > 2) { d.pat = d.pat.slice(0, -1); render(); } };
   if (pl) pl.onclick = () => { if (d.pat.length < 14) { d.pat += "O"; render(); } };
+  document.getElementById("sToday").onclick = () => { d.start = t; render(); };
+  document.getElementById("sTom").onclick = () => { d.start = t + 1; render(); };
   document.getElementById("start").onchange = e => { if (e.target.value) { d.start = fromIso(e.target.value); render(); } };
   document.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { delete d.over[b.dataset.del]; render(); });
   document.getElementById("oadd").onclick = () => {
