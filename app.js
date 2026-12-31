@@ -31,6 +31,7 @@ const ago = d => { if (!d) return "기록 없음"; const m = Math.round((Date.no
 const clock = d => d ? timeText(`${d.getHours()}:${d.getMinutes()}`) : "";
 
 let shift = { pat: "", start: 0, over: {} };
+let ai = { has: false, mask: "", at: null, err: "" };
 let me = null, famId = null, famDoc = null, status = {}, events = [], health = {}, unsub = [], view = "home", selDay = today(), calMonth = null, editing = null;
 
 // ---------- 근무 패턴 (어르신 앱 Shift.java 와 같은 계산) ----------
@@ -134,6 +135,11 @@ function listen() {
   unsub.push(onSnapshot(doc(db, "families", famId, "settings", "shift"), s => {
     const v = s.data(); shift = v ? { pat: v.pat || "", start: Number(v.start || 0), over: v.over || {} } : { pat: "", start: 0, over: {} }; render();
   }));
+  // AI 말벗 열쇠: 연결된 가족만 읽을 수 있는 칸. 화면에는 앞 4자만 보여 준다.
+  unsub.push(onSnapshot(doc(db, "families", famId, "secret", "ai"), s => {
+    const v = s.data(); const k = v && typeof v.key === "string" ? v.key : "";
+    ai = { has: k.length > 0, mask: k ? k.slice(0, 4) + "****" : "", at: v ? toDate(v.at) : null, err: "" }; render();
+  }, e => { ai = { has: false, mask: "", at: null, err: e.code === "permission-denied" ? "rules" : "fail" }; render(); }));
   if (false) unsub.push(onSnapshot(collection(db, "families", famId, "health"), s => {   // 건강 체크는 없앴다
     health = {}; s.docs.forEach(d => { const v = d.data(); health[v.day] = v; }); render();
   }));
@@ -152,7 +158,16 @@ function seniorName() { return status.seniorName || famDoc?.seniorName || "어�
 function healthLevel(v) { if (!v) return null; const m = Math.max(v.sleep ?? 0, v.meal ?? 0, v.body ?? 0); return m; }
 const LV_TEXT = ["좋음", "보통", "안 좋음"], LV_CLASS = ["good", "warn", "bad"];
 
+// 붙여 넣을 때 섞이는 따옴표·공백·"KEY=" 같은 앞말을 뺀다 (어르신 앱 Ai.clean 과 같은 규칙)
+function cleanKey(s) {
+  s = String(s || "").trim();
+  const eq = s.indexOf("=");
+  if (eq > 0 && eq < 30 && /^[a-z_ ]*key$/i.test(s.slice(0, eq).trim())) s = s.slice(eq + 1);
+  return s.replace(/[\s"'`\u201c\u201d\u2018\u2019\u200b]/g, "");
+}
+
 function renderHome() {
+  const keepKey = document.getElementById("aiKey")?.value || "";
   const t = today();
   const seen = toDate(status.lastSeen);
   const seenH = seen ? (Date.now() - seen.getTime()) / 36e5 : 99;
@@ -179,10 +194,33 @@ function renderHome() {
     <div class="row"><h2 class="grow">다가오는 일정</h2><button class="small primary" id="add">+ 일정 추가</button></div>
     ${upcoming.length ? upcoming.map(evHtml).join("") : `<p class="muted">다가오는 일정이 없어요.</p>`}
     <button class="full" id="cal">달력으로 보기</button>
+    <h2>AI 말벗 열쇠</h2>
+    ${ai.err === "rules" ? `<div class="banner yellow">이 칸을 쓰려면 Firebase 규칙을 새로 게시해 주세요.</div>` : ai.err ? `<p class="warn">열쇠 칸을 읽지 못했어요. 잠시 뒤 다시 열어 주세요.</p>` : ""}
+    ${ai.has ? `<div class="row"><div class="grow">저장된 열쇠: <b>${esc(ai.mask)}</b>${ai.at ? ` · ${ago(ai.at)}` : ""}</div><button class="small danger" id="aiDel">지우기</button></div>` : `<p class="muted">아직 넣지 않았어요.</p>`}
+    <label>${ai.has ? "새 열쇠로 바꾸기" : "Gemini 열쇠 붙여 넣기"}</label>
+    <input id="aiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Google AI Studio에서 받은 열쇠">
+    <button class="primary full" id="aiSave">열쇠 저장</button>
+    <p id="aiMsg" class="muted">저장하면 ${esc(seniorName())} 폰이 다음에 연결될 때(앱을 열면 바로) 받아서 AI 말벗이 켜져요. 열쇠는 연결된 가족만 볼 수 있어요. 열쇠는 aistudio.google.com 에서 무료로 받을 수 있고, 대화 내용은 Google이 서비스 개선에 쓸 수 있어요.</p>
     <h2>연결된 가족</h2>
     <p>${members.length ? members.map(esc).join(", ") : "-"}</p>
     <div class="row"><button class="small" id="out">로그아웃</button><button class="small danger" id="leave">연결 끊기</button></div>
     <p class="muted">어르신 앱 버전 ${esc(status.version || "-")}</p>`;
+  if (keepKey) document.getElementById("aiKey").value = keepKey;
+  document.getElementById("aiSave").onclick = async () => {
+    const msg = document.getElementById("aiMsg");
+    const k = cleanKey(document.getElementById("aiKey").value);
+    if (k.length < 20) { msg.className = "warn"; msg.textContent = "열쇠가 너무 짧아요. 다시 확인해 주세요."; return; }
+    try {
+      await setDoc(doc(db, "families", famId, "secret", "ai"), { key: k, by: me.uid, at: serverTimestamp() });
+      document.getElementById("aiKey").value = "";
+      msg.className = "good"; msg.textContent = "저장했어요. 어르신 폰이 다음에 연결되면 말벗이 켜져요.";
+    } catch (e) { msg.className = "warn"; msg.textContent = e.code === "permission-denied" ? "저장하지 못했어요. Firebase 규칙을 새로 게시했는지 확인해 주세요." : "저장하지 못했어요. 잠시 뒤 다시 해 주세요."; }
+  };
+  const aiDel = document.getElementById("aiDel");
+  if (aiDel) aiDel.onclick = async () => {
+    if (!confirm("열쇠를 지우면 어르신 폰의 AI 말벗도 다음 연결 때 열쇠가 지워져요. 지울까요?")) return;
+    try { await deleteDoc(doc(db, "families", famId, "secret", "ai")); } catch (e) { alert("지우지 못했어요. 잠시 뒤 다시 해 주세요."); }
+  };
   document.getElementById("add").onclick = () => { editing = null; view = "edit"; render(); };
   document.getElementById("cal").onclick = () => { view = "cal"; render(); };
   document.getElementById("shiftBtn").onclick = () => { shiftDraft = null; view = "shift"; render(); };

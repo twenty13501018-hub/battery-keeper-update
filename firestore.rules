@@ -56,6 +56,15 @@ service cloud.firestore {
         allow read: if isMember(fid);
         allow write: if isSenior(fid);
       }
+      // AI 말벗 열쇠: 연결된 가족(어르신 폰 포함)만 읽는다. 쓰기·지우기는 보호자만 (어르신 폰은 못 씀).
+      match /secret/{sid} {
+        allow read: if isMember(fid);
+        allow create, update: if isMember(fid) && request.auth.uid != fid && sid == 'ai'
+                              && request.resource.data.keys().hasOnly(['key', 'by', 'at'])
+                              && request.resource.data.key is string && request.resource.data.key.size() <= 200
+                              && request.resource.data.by == request.auth.uid;
+        allow delete: if isMember(fid) && request.auth.uid != fid;
+      }
       match /health/{day} {
         allow read: if isMember(fid);
         allow write: if isSenior(fid);
