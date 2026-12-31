@@ -96,7 +96,7 @@ function showPair(msg = "") {
     <label>어르신 폰의 숫자 6개</label><input id="code" inputmode="numeric" maxlength="7" placeholder="123 456">
     <label>어르신 폰에 보일 내 이름</label><input id="name" maxlength="40" placeholder="예: 큰아들">
     <label>문자 받을 내 휴대폰 번호</label><input id="phone" inputmode="tel" maxlength="20" placeholder="010-1234-5678">
-    <p class="muted">급한 일(긴급 버튼, 모닝콜·건강 체크를 안 하심)은 어르신 폰에서 이 번호로 문자가 가요.</p>
+    <p class="muted">급한 일(긴급 버튼, 모닝콜을 안 끄심)은 어르신 폰에서 이 번호로 문자가 가요.</p>
     <button class="primary full" id="go">연결 요청 보내기</button>
     <p id="msg" class="${msg ? "warn" : "muted"}">${esc(msg)}</p>
     <button class="small" id="out">다른 계정으로 들어가기</button>`;
@@ -132,7 +132,7 @@ function listen() {
   unsub.push(onSnapshot(doc(db, "families", famId, "settings", "shift"), s => {
     const v = s.data(); shift = v ? { pat: v.pat || "", start: Number(v.start || 0), over: v.over || {} } : { pat: "", start: 0, over: {} }; render();
   }));
-  unsub.push(onSnapshot(collection(db, "families", famId, "health"), s => {
+  if (false) unsub.push(onSnapshot(collection(db, "families", famId, "health"), s => {   // 건강 체크는 없앴다
     health = {}; s.docs.forEach(d => { const v = d.data(); health[v.day] = v; }); render();
   }));
 }
@@ -170,7 +170,6 @@ function renderHome() {
     <div class="cards">
       <div class="card"><div class="k">배터리</div><div class="v ${status.battery <= 15 ? "bad" : status.battery <= 30 ? "warn" : "good"}">${status.battery ?? "-"}%</div><div class="s">${status.charging ? "충전 중" : "충전 안 함"}</div></div>
       <div class="card"><div class="k">모닝콜</div><div class="v ${mAck && dayOf(mAck) === t ? "good" : "warn"}">${mAck && dayOf(mAck) === t ? clock(mAck) + " 끔" : "오늘 기록 없음"}</div><div class="s">${nextM ? "다음 " + dayName(dayOf(nextM)) + " " + clock(nextM) : "모닝콜 없음"}</div></div>
-      <div class="card"><div class="k">건강 체크</div><div class="v ${lv == null ? "warn" : LV_CLASS[lv]}">${lv == null ? "아직" : LV_TEXT[lv]}</div><div class="s">${h ? ["잠 " + ["잘 잠", "보통", "못 잠"][h.sleep], "식사 " + ["먹음", "조금", "못 먹음"][h.meal], "몸 " + ["괜찮음", "불편", "아픔"][h.body]].join(" · ") : "답하시면 여기에 보여요"}</div></div>
       <div class="card"><div class="k">두뇌 게임</div><div class="v ${status.gameToday && status.today === t ? "good" : "warn"}">${status.gameToday && status.today === t ? "했어요" : "아직"}</div><div class="s">저녁에 알림이 가요</div></div>
     </div>
     <h2>근무 패턴</h2>
@@ -178,9 +177,6 @@ function renderHome() {
     <div class="row"><h2 class="grow">다가오는 일정</h2><button class="small primary" id="add">+ 일정 추가</button></div>
     ${upcoming.length ? upcoming.map(evHtml).join("") : `<p class="muted">다가오는 일정이 없어요.</p>`}
     <button class="full" id="cal">달력으로 보기</button>
-    <h2>이번 주 건강 체크</h2>
-    <div class="week">${week.map((d, i) => { const l = healthLevel(health[d]); const bg = d > t ? "#ddd" : l == null ? "#fff" : ["#0a7d32", "#e08a00", "#c4001a"][l]; return `<div class="dot" style="background:${bg};color:${l == null ? "#111" : "#fff"}">${DOW[i]}</div>`; }).join("")}</div>
-    <p class="muted">초록: 좋음 · 주황: 보통 · 빨강: 안 좋음 · 흰색: 안 하심</p>
     <h2>연결된 가족</h2>
     <p>${members.length ? members.map(esc).join(", ") : "-"}</p>
     <div class="row"><button class="small" id="out">로그아웃</button><button class="small danger" id="leave">연결 끊기</button></div>
