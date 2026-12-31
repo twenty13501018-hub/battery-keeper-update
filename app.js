@@ -30,7 +30,24 @@ const toDate = v => v && typeof v.toDate === "function" ? v.toDate() : null;
 const ago = d => { if (!d) return "기록 없음"; const m = Math.round((Date.now() - d.getTime()) / 60000); if (m < 1) return "방금"; if (m < 60) return `${m}분 전`; const h = Math.round(m / 60); if (h < 48) return `${h}시간 전`; return `${Math.round(h / 24)}일 전`; };
 const clock = d => d ? timeText(`${d.getHours()}:${d.getMinutes()}`) : "";
 
+let shift = { pat: "", start: 0, over: {} };
 let me = null, famId = null, famDoc = null, status = {}, events = [], health = {}, unsub = [], view = "home", selDay = today(), calMonth = null, editing = null;
+
+// ---------- 근무 패턴 (어르신 앱 Shift.java 와 같은 계산) ----------
+const PRESETS = [["WWO", "이틀 일하고 하루 쉬기"], ["WO", "하루 일하고 하루 쉬기"], ["WWWO", "사흘 일하고 하루 쉬기"]];
+const shiftName = p => (PRESETS.find(x => x[0] === p) || [p, `${p.length}일마다 ${[...p].filter(c => c === "W").length}일 근무`])[1];
+const baseWork = (sh, d) => { if (!sh.pat) return false; const n = sh.pat.length; return sh.pat[(((d - sh.start) % n) + n) % n] === "W"; };
+const isWork = (sh, d) => { const o = (sh.over || {})[String(d)]; if (o === "W") return true; if (o === "O") return false; return baseWork(sh, d); };
+const shiftLabel = (sh, d) => !sh.pat ? "" : (sh.over || {})[String(d)] ? (isWork(sh, d) ? "근무" : "휴가") : (isWork(sh, d) ? "근무" : "휴무");
+async function saveShift(sh) {
+  await setDoc(doc(db, "families", famId, "settings", "shift"), { pat: sh.pat, start: sh.start, over: sh.over || {}, updatedAt: serverTimestamp(), updatedBy: me.uid });
+}
+async function setDayOverride(d, work) {
+  const over = { ...(shift.over || {}) };
+  delete over[String(d)];
+  if (work !== null && work !== baseWork(shift, d)) over[String(d)] = work ? "W" : "O";
+  await saveShift({ ...shift, over });
+}
 
 function stopAll() { unsub.forEach(u => u()); unsub = []; }
 
@@ -102,6 +119,9 @@ function listen() {
     events = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || "")));
     render();
   }));
+  unsub.push(onSnapshot(doc(db, "families", famId, "settings", "shift"), s => {
+    const v = s.data(); shift = v ? { pat: v.pat || "", start: Number(v.start || 0), over: v.over || {} } : { pat: "", start: 0, over: {} }; render();
+  }));
   unsub.push(onSnapshot(collection(db, "families", famId, "health"), s => {
     health = {}; s.docs.forEach(d => { const v = d.data(); health[v.day] = v; }); render();
   }));
@@ -111,6 +131,7 @@ function render() {
   if (!famId) return;
   if (view === "edit") return renderEdit();
   if (view === "cal") return renderCal();
+  if (view === "shift") return renderShift();
   renderHome();
 }
 
@@ -142,6 +163,8 @@ function renderHome() {
       <div class="card"><div class="k">건강 체크</div><div class="v ${lv == null ? "warn" : LV_CLASS[lv]}">${lv == null ? "아직" : LV_TEXT[lv]}</div><div class="s">${h ? ["잠 " + ["잘 잠", "보통", "못 잠"][h.sleep], "식사 " + ["먹음", "조금", "못 먹음"][h.meal], "몸 " + ["괜찮음", "불편", "아픔"][h.body]].join(" · ") : "답하시면 여기에 보여요"}</div></div>
       <div class="card"><div class="k">두뇌 게임</div><div class="v ${status.gameToday && status.today === t ? "good" : "warn"}">${status.gameToday && status.today === t ? "했어요" : "아직"}</div><div class="s">저녁에 알림이 가요</div></div>
     </div>
+    <h2>근무 패턴</h2>
+    <div class="row"><div class="grow">${shift.pat ? `${esc(shiftName(shift.pat))} · 오늘은 <b class="${isWork(shift, t) ? "" : "good"}">${isWork(shift, t) ? "근무" : "쉬는 날"}</b>` : `<span class="muted">정하면 '근무하는 날만' 모닝콜이 따라가요</span>`}</div><button class="small" id="shiftBtn">${shift.pat ? "바꾸기" : "정하기"}</button></div>
     <div class="row"><h2 class="grow">다가오는 일정</h2><button class="small primary" id="add">+ 일정 추가</button></div>
     ${upcoming.length ? upcoming.map(evHtml).join("") : `<p class="muted">다가오는 일정이 없어요.</p>`}
     <button class="full" id="cal">달력으로 보기</button>
@@ -154,6 +177,7 @@ function renderHome() {
     <p class="muted">어르신 앱 버전 ${esc(status.version || "-")}</p>`;
   document.getElementById("add").onclick = () => { editing = null; view = "edit"; render(); };
   document.getElementById("cal").onclick = () => { view = "cal"; render(); };
+  document.getElementById("shiftBtn").onclick = () => { shiftDraft = null; view = "shift"; render(); };
   document.getElementById("out").onclick = () => signOut(auth);
   document.getElementById("leave").onclick = async () => {
     if (!confirm("연결을 끊으면 더 이상 일정과 상태를 볼 수 없어요. 끊을까요?")) return;
@@ -183,18 +207,24 @@ function renderCal() {
   let cells = DOW.map(d => `<div class="h">${d}</div>`).join("") + "<div></div>".repeat(dowOf(first));
   for (let d = first; d < next; d++) {
     const evs = events.filter(e => e.date === iso(d));
-    cells += `<div data-day="${d}" class="${d === selDay ? "sel" : ""}" style="${d === t ? "background:#f3f3f3" : ""}">${d - first + 1}${evs.length ? `<span class="tag">${esc(evs[0].title.slice(0, 4))}${evs.length > 1 ? "+" : ""}</span>` : ""}</div>`;
+    const sl = shiftLabel(shift, d), chg = !!(shift.over || {})[String(d)];
+    const bg = shift.pat ? (isWork(shift, d) ? "#eef3ff" : "#eaf6ee") : (d === t ? "#f3f3f3" : "transparent");
+    cells += `<div data-day="${d}" class="${d === selDay ? "sel" : ""}" style="background:${bg};${chg ? "box-shadow:inset 0 0 0 2px #e08a00" : ""}">${d - first + 1}${sl ? `<span style="display:block;font-size:12px;color:${chg ? "#e08a00" : isWork(shift, d) ? "#0b4fc4" : "#0a7d32"}">${sl}</span>` : ""}${evs.length ? `<span class="tag">${esc(evs[0].title.slice(0, 4))}${evs.length > 1 ? "+" : ""}</span>` : ""}</div>`;
   }
   const dayEvs = events.filter(e => e.date === iso(selDay));
   $app.innerHTML = `
     <div class="row"><button class="small" id="back">‹ 돌아가기</button><h1 class="grow" style="text-align:center">${y}년 ${m}월</h1><button class="small" id="prev">‹</button><button class="small" id="next">›</button></div>
     <div class="cal">${cells}</div>
     <div class="row"><h2 class="grow">${dayName(selDay)}</h2><button class="small primary" id="add">+ 이날 일정 추가</button></div>
+    ${shift.pat ? `<div class="row"><div class="grow">${(shift.over || {})[String(selDay)] ? (isWork(shift, selDay) ? "원래 쉬는 날인데 근무로 바꿨어요" : "원래 근무하는 날인데 쉬는 날로 바꿨어요") : (isWork(shift, selDay) ? "근무하는 날" : "쉬는 날")}</div>
+      <button class="small ${(shift.over || {})[String(selDay)] ? "" : "ok"}" id="toggleDay">${(shift.over || {})[String(selDay)] ? "원래대로" : (baseWork(shift, selDay) ? "이날 쉬어요" : "이날 일해요")}</button></div>` : ""}
     ${dayEvs.length ? dayEvs.map(evHtml).join("") : `<p class="muted">이날은 일정이 없어요.</p>`}`;
   document.getElementById("back").onclick = () => { view = "home"; render(); };
   document.getElementById("prev").onclick = () => { calMonth = m === 1 ? [y - 1, 12] : [y, m - 1]; render(); };
   document.getElementById("next").onclick = () => { calMonth = m === 12 ? [y + 1, 1] : [y, m + 1]; render(); };
   document.getElementById("add").onclick = () => { editing = { date: iso(selDay) }; view = "edit"; render(); };
+  const tg = document.getElementById("toggleDay");
+  if (tg) tg.onclick = () => setDayOverride(selDay, (shift.over || {})[String(selDay)] ? null : !baseWork(shift, selDay));
   document.querySelectorAll("[data-day]").forEach(c => c.onclick = () => { selDay = Number(c.dataset.day); render(); });
   bindEvents();
 }
@@ -241,4 +271,51 @@ function renderEdit() {
     await deleteDoc(doc(db, "families", famId, "events", e.id));
     view = "home"; render();
   };
+}
+
+// ---------- 근무 패턴 화면 ----------
+let shiftDraft = null;
+function renderShift() {
+  if (!shiftDraft) shiftDraft = { pat: shift.pat || "WWO", start: shift.pat ? shift.start : today(), over: { ...(shift.over || {}) } };
+  const d = shiftDraft, t = today();
+  const custom = !PRESETS.some(p => p[0] === d.pat);
+  const overs = Object.entries(d.over || {}).map(([k, v]) => [Number(k), v]).filter(([k]) => k >= t - 7).sort((a, b) => a[0] - b[0]);
+  const preview = [...Array(14)].map((_, i) => { const x = t + i, w = isWork(d, x), chg = !!(d.over || {})[String(x)];
+    return `<div style="background:${w ? "#0b4fc4" : "#eaf6ee"};color:${w ? "#fff" : chg ? "#e08a00" : "#0a7d32"};border-radius:8px;padding:6px 0;text-align:center;font-size:13px;font-weight:700">${ymd(x)[2]}<br>${DOW[dowOf(x)]}<br>${shiftLabel(d, x)}</div>`; }).join("");
+  $app.innerHTML = `
+    <div class="row"><button class="small" id="back">‹ 돌아가기</button><h1 class="grow" style="text-align:center">${esc(seniorName())} 근무 패턴</h1></div>
+    <h2>반복</h2>
+    <div class="cards">${PRESETS.map(([p, n]) => `<button class="${d.pat === p ? "primary" : ""}" data-p="${p}">${n}</button>`).join("")}<button class="${custom ? "primary" : ""}" data-p="custom">직접 만들기</button></div>
+    ${custom ? `<p class="muted">한 바퀴 ${d.pat.length}일 · 칸을 누르면 근무와 휴무가 바뀌어요</p>
+      <div style="display:grid;grid-template-columns:repeat(${d.pat.length},1fr);gap:3px">${[...d.pat].map((c, i) => `<button class="small ${c === "W" ? "primary" : ""}" data-i="${i}">${i + 1}<br>${c === "W" ? "근무" : "휴무"}</button>`).join("")}</div>
+      <div class="row" style="margin-top:8px"><button class="small" id="minus">하루 빼기</button><button class="small" id="plus">하루 더하기</button></div>` : ""}
+    <label>첫 근무일 (패턴이 시작하는 날)</label><input type="date" id="start" value="${iso(d.start)}">
+    <h2>바꾼 날 (휴가·대근)</h2>
+    ${overs.length ? overs.map(([k, v]) => `<div class="ev row"><div class="grow"><b>${dayName(k)}</b> <span class="warn">${v === "O" ? "근무 → 휴가" : "휴무 → 근무"}</span></div><button class="small danger" data-del="${k}">지우기</button></div>`).join("") : `<p class="muted">없어요</p>`}
+    <div class="row"><input type="date" id="odate" class="grow" style="width:auto"><button class="small" id="oadd">이날 바꾸기</button></div>
+    <h2>2주 미리 보기</h2>
+    <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px">${preview}</div>
+    <button class="primary full" id="save" style="margin-top:16px">저장하고 어르신 폰에 보내기</button>
+    ${shift.pat ? `<button class="danger full" id="clear" style="margin-top:8px">근무 패턴 지우기</button>` : ""}
+    <p class="muted">어르신 폰의 '근무하는 날만' 모닝콜이 이 패턴을 따라요. 폰에는 30분 안에 반영돼요.</p>
+    <p id="msg" class="bad"></p>`;
+  document.getElementById("back").onclick = () => { shiftDraft = null; view = "home"; render(); };
+  document.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { d.pat = b.dataset.p === "custom" ? (custom ? d.pat : "WWOO") : b.dataset.p; render(); });
+  document.querySelectorAll("[data-i]").forEach(b => b.onclick = () => { const a = [...d.pat]; const i = Number(b.dataset.i); a[i] = a[i] === "W" ? "O" : "W"; d.pat = a.join(""); render(); });
+  const mi = document.getElementById("minus"), pl = document.getElementById("plus");
+  if (mi) mi.onclick = () => { if (d.pat.length > 2) { d.pat = d.pat.slice(0, -1); render(); } };
+  if (pl) pl.onclick = () => { if (d.pat.length < 14) { d.pat += "O"; render(); } };
+  document.getElementById("start").onchange = e => { if (e.target.value) { d.start = fromIso(e.target.value); render(); } };
+  document.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { delete d.over[b.dataset.del]; render(); });
+  document.getElementById("oadd").onclick = () => {
+    const v = document.getElementById("odate").value; if (!v) return;
+    const x = fromIso(v); if (d.over[String(x)]) delete d.over[String(x)]; else d.over[String(x)] = baseWork(d, x) ? "O" : "W"; render();
+  };
+  document.getElementById("save").onclick = async () => {
+    if (!d.pat.includes("W")) { document.getElementById("msg").textContent = "근무하는 날을 하루 이상 넣어 주세요."; return; }
+    try { await saveShift(d); shiftDraft = null; view = "home"; render(); }
+    catch (e) { document.getElementById("msg").textContent = "저장하지 못했어요. (" + (e.code || e.message) + ")"; }
+  };
+  const cl = document.getElementById("clear");
+  if (cl) cl.onclick = async () => { if (!confirm("근무 패턴을 지울까요? '근무하는 날만' 모닝콜이 울리지 않게 돼요.")) return; await saveShift({ pat: "", start: 0, over: {} }); shiftDraft = null; view = "home"; render(); };
 }
