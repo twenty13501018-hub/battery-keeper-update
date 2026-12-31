@@ -1,0 +1,57 @@
+rules_version = '2';
+// 돌봄 앱 접근 규칙: 연결된 가족만 그 가족의 기록을 읽고 쓸 수 있다.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function fam(fid) { return get(/databases/$(database)/documents/families/$(fid)).data; }
+    function isMember(fid) { return signedIn() && request.auth.uid in fam(fid).members; }
+    function isSenior(fid) { return signedIn() && request.auth.uid == fid; }
+
+    // 연결 숫자: 어르신 폰만 만들고 지운다. 숫자를 아는 사람은 한 개를 읽을 수 있다(10분 뒤 만료).
+    match /pairCodes/{code} {
+      allow get: if signedIn() && resource.data.expires > request.time;
+      allow create: if signedIn() && request.resource.data.fid == request.auth.uid
+                    && request.resource.data.expires < request.time + duration.value(15, 'm');
+      allow update: if signedIn() && resource.data.fid == request.auth.uid
+                    && request.resource.data.fid == request.auth.uid
+                    && request.resource.data.expires < request.time + duration.value(15, 'm');
+      allow delete: if signedIn() && resource.data.fid == request.auth.uid;
+    }
+
+    // 가족 문서: 문서 id = 어르신의 uid. 어르신만 만들고, 가족 목록(members)은 어르신만 바꾼다.
+    match /families/{fid} {
+      allow create: if isSenior(fid) && request.resource.data.members == [fid];
+      allow read: if signedIn() && request.auth.uid in resource.data.members;
+      allow update: if isSenior(fid)
+                    || (isMember(fid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'memberNames'])
+                        && request.resource.data.members == resource.data.members.removeAll([request.auth.uid]));  // 보호자는 스스로 나가기만
+      allow delete: if isSenior(fid);
+
+      // 연결 요청: 숫자가 맞고 만료 전일 때만 만들 수 있다. 어르신이 허락해야 members 에 들어간다.
+      match /requests/{uid} {
+        allow create: if signedIn() && uid == request.auth.uid
+                      && get(/databases/$(database)/documents/pairCodes/$(request.resource.data.code)).data.fid == fid
+                      && get(/databases/$(database)/documents/pairCodes/$(request.resource.data.code)).data.expires > request.time
+                      && request.resource.data.keys().hasOnly(['name', 'phone', 'code', 'at'])
+                      && request.resource.data.name is string && request.resource.data.name.size() <= 40
+                      && request.resource.data.phone is string && request.resource.data.phone.size() <= 20;
+        allow read, delete: if isSenior(fid) || (signedIn() && uid == request.auth.uid);
+      }
+
+      // 일정: 가족 모두 읽고 쓴다.
+      match /events/{eid} {
+        allow read, write: if isMember(fid);
+      }
+      // 오늘 상태·건강 기록: 어르신 폰만 쓰고, 가족은 읽는다.
+      match /status/{doc} {
+        allow read: if isMember(fid);
+        allow write: if isSenior(fid);
+      }
+      match /health/{day} {
+        allow read: if isMember(fid);
+        allow write: if isSenior(fid);
+      }
+    }
+  }
+}
