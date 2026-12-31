@@ -88,6 +88,8 @@ function findFamily() {
   }, err => { $app.innerHTML = `<h1>돌봄 보호자</h1><p class="bad">불러오지 못했어요. (${esc(err.code)})</p>`; }));
 }
 
+const SOS_ON = false;   // 긴급 기능은 나중에 다시 정하기로 하고 꺼 둠
+
 // ---------- 짝 맺기 ----------
 function showPair(msg = "") {
   $app.innerHTML = `
@@ -96,7 +98,7 @@ function showPair(msg = "") {
     <label>어르신 폰의 숫자 6개</label><input id="code" inputmode="numeric" maxlength="7" placeholder="123 456">
     <label>어르신 폰에 보일 내 이름</label><input id="name" maxlength="40" placeholder="예: 큰아들">
     <label>문자 받을 내 휴대폰 번호</label><input id="phone" inputmode="tel" maxlength="20" placeholder="010-1234-5678">
-    <p class="muted">급한 일(긴급 버튼, 모닝콜을 안 끄심)은 어르신 폰에서 이 번호로 문자가 가요.</p>
+    <p class="muted">급한 일(모닝콜을 안 끄심)은 어르신 폰에서 이 번호로 문자가 가요.</p>
     <button class="primary full" id="go">연결 요청 보내기</button>
     <p id="msg" class="${msg ? "warn" : "muted"}">${esc(msg)}</p>
     <button class="small" id="out">다른 계정으로 들어가기</button>`;
@@ -165,7 +167,7 @@ function renderHome() {
 
   $app.innerHTML = `
     <div class="row"><h1 class="grow">${esc(seniorName())} 오늘</h1><span class="${seenH < 2 ? "good" : seenH < 6 ? "warn" : "bad"}" style="font-weight:700;font-size:15px">마지막 연결 ${ago(seen)}</span></div>
-    ${sos && Date.now() - sos.getTime() < 864e5 ? `<div class="banner red">긴급 버튼을 누르셨어요 · ${clock(sos)} (${ago(sos)})</div>` : ""}
+    ${SOS_ON && sos && Date.now() - sos.getTime() < 864e5 ? `<div class="banner red">긴급 버튼을 누르셨어요 · ${clock(sos)} (${ago(sos)})</div>` : ""}
     ${seenH >= 6 ? `<div class="banner yellow">${Math.round(seenH)}시간 동안 폰과 연결되지 않았어요. 폰이 꺼졌거나 인터넷이 끊겼을 수 있어요.</div>` : ""}
     <div class="cards">
       <div class="card"><div class="k">배터리</div><div class="v ${status.battery <= 15 ? "bad" : status.battery <= 30 ? "warn" : "good"}">${status.battery ?? "-"}%</div><div class="s">${status.charging ? "충전 중" : "충전 안 함"}</div></div>
