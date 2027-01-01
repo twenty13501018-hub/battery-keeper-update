@@ -206,7 +206,7 @@ function renderHome() {
     <p class="muted">어르신 앱 버전 ${esc(status.version || "-")}</p>`;
   const rs0 = document.getElementById("ringStop");
   if (rs0) rs0.onclick = async () => {
-    if (!confirm("어르신 폰에서 울리는 알람을 끌까요?")) return;
+    if (!confirm("어르신 폰에서 울리는 알람을 끌까요? 어르신이 '일어났어요'를 누른 것과 같아요.")) return;
     try {
       await setDoc(doc(db, "families", famId, "settings", "ring_cmd"), { stopId: ring.id, by: me.uid, at: serverTimestamp() });
       ringSent = ring.id; render();
