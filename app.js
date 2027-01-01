@@ -31,6 +31,7 @@ const ago = d => { if (!d) return "기록 없음"; const m = Math.round((Date.no
 const clock = d => d ? timeText(`${d.getHours()}:${d.getMinutes()}`) : "";
 
 let shift = { pat: "", start: 0, over: {} };
+let ring = null, ringSent = "";
 let me = null, famId = null, famDoc = null, status = {}, events = [], health = {}, unsub = [], view = "home", selDay = today(), calMonth = null, editing = null;
 
 // ---------- 근무 패턴 (어르신 앱 Shift.java 와 같은 계산) ----------
@@ -127,6 +128,8 @@ function showPair(msg = "") {
 // ---------- 데이터 듣기 ----------
 function listen() {
   unsub.push(onSnapshot(doc(db, "families", famId, "status", "now"), s => { status = s.data() || {}; render(); }));
+  // 지금 울리는 알람 (어르신 폰이 울리는 동안 올려요)
+  unsub.push(onSnapshot(doc(db, "families", famId, "status", "ring"), s => { ring = s.data() || null; render(); }, () => {}));
   unsub.push(onSnapshot(collection(db, "families", famId, "events"), s => {
     events = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || "")));
     render();
@@ -154,6 +157,21 @@ function seniorName() { return status.seniorName || famDoc?.seniorName || "어�
 function healthLevel(v) { if (!v) return null; const m = Math.max(v.sleep ?? 0, v.meal ?? 0, v.body ?? 0); return m; }
 const LV_TEXT = ["좋음", "보통", "안 좋음"], LV_CLASS = ["good", "warn", "bad"];
 
+// 지금 울리는 알람: 보호자가 끌 수 있어요
+function ringBanner() {
+  if (!ring || !ring.ringing || !ring.id) return "";
+  const st = toDate(ring.startedAt), up = toDate(ring.updatedAt);
+  const name = ring.kind === "battery" ? "배터리 알림" : "모닝콜";
+  const min = st ? Math.max(0, Math.round((Date.now() - st.getTime()) / 60000)) : null;
+  const stale = up && Date.now() - up.getTime() > 13 * 3600e3;
+  const sent = ringSent === ring.id;
+  return `<div class="banner red" style="text-align:left">
+    <div style="font-size:20px;font-weight:800">${ring.siren ? "긴급 사이렌이 울리고 있어요" : `지금 ${name}이 울리고 있어요`}</div>
+    <div style="margin:6px 0 10px">${min != null ? `${min < 60 ? min + "분" : Math.floor(min / 60) + "시간 " + (min % 60) + "분"}째 안 끄셨어요` : ""}${stale ? " · 폰과 한동안 연결되지 않았어요" : ""}</div>
+    <button class="primary full" id="ringStop" ${sent ? "disabled" : ""} style="background:#fff;color:#c4001a;font-size:20px">${sent ? "끄라고 보냈어요. 몇 초 안에 꺼져요" : "알람 끄기"}</button>
+  </div>`;
+}
+
 function renderHome() {
   const t = today();
   const seen = toDate(status.lastSeen);
@@ -169,6 +187,7 @@ function renderHome() {
 
   $app.innerHTML = `
     <div class="row"><h1 class="grow">${esc(seniorName())} 오늘</h1><span class="${seenH < 2 ? "good" : seenH < 6 ? "warn" : "bad"}" style="font-weight:700;font-size:15px">마지막 연결 ${ago(seen)}</span></div>
+    ${ringBanner()}
     ${SOS_ON && sos && Date.now() - sos.getTime() < 864e5 ? `<div class="banner red">긴급 버튼을 누르셨어요 · ${clock(sos)} (${ago(sos)})</div>` : ""}
     ${seenH >= 6 ? `<div class="banner yellow">${Math.round(seenH)}시간 동안 폰과 연결되지 않았어요. 폰이 꺼졌거나 인터넷이 끊겼을 수 있어요.</div>` : ""}
     <div class="cards">
@@ -185,6 +204,14 @@ function renderHome() {
     <p>${members.length ? members.map(esc).join(", ") : "-"}</p>
     <div class="row"><button class="small" id="out">로그아웃</button><button class="small danger" id="leave">연결 끊기</button></div>
     <p class="muted">어르신 앱 버전 ${esc(status.version || "-")}</p>`;
+  const rs0 = document.getElementById("ringStop");
+  if (rs0) rs0.onclick = async () => {
+    if (!confirm("어르신 폰에서 울리는 알람을 끌까요?")) return;
+    try {
+      await setDoc(doc(db, "families", famId, "settings", "ring_cmd"), { stopId: ring.id, by: me.uid, at: serverTimestamp() });
+      ringSent = ring.id; render();
+    } catch (e) { alert("끄지 못했어요. 잠시 뒤 다시 눌러 주세요. (" + (e.code || e.message) + ")"); }
+  };
   document.getElementById("add").onclick = () => { editing = null; view = "edit"; render(); };
   document.getElementById("cal").onclick = () => { view = "cal"; render(); };
   document.getElementById("shiftBtn").onclick = () => { shiftDraft = null; view = "shift"; render(); };
