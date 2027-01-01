@@ -1,4 +1,4 @@
-// 돌봄 보호자 웹 앱. Firebase 무료 요금제 + 접근 규칙으로 연결된 가족만 볼 수 있다.
+// 곁에 · 보호자 웹 앱. Firebase 무료 요금제 + 접근 규칙으로 연결된 가족만 볼 수 있다.
 import { firebaseConfig } from "./config.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -9,7 +9,7 @@ const DOW = ["월", "화", "수", "목", "금", "토", "일"];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 if (!firebaseConfig.apiKey) {
-  $app.innerHTML = `<h1>돌봄 보호자</h1><p>아직 서버 설정값이 들어가지 않았어요.</p>`;
+  $app.innerHTML = `<h1>곁에 · 보호자</h1><p>아직 서버 설정값이 들어가지 않았어요.</p>`;
   throw new Error("config missing");
 }
 
@@ -68,7 +68,7 @@ onAuthStateChanged(auth, user => {
 
 function showLogin() {
   $app.innerHTML = `
-    <h1>돌봄 보호자</h1>
+    <h1>곁에 · 보호자</h1>
     <p>어르신의 일정과 오늘 상태를 함께 보는 화면이에요.</p>
     <button class="primary full" id="login">구글 계정으로 들어가기</button>
     <p class="muted">아이폰은 사파리에서 공유 버튼 → '홈 화면에 추가'를 누르면 앱처럼 열 수 있어요.</p>`;
@@ -86,7 +86,7 @@ function findFamily() {
     const first = famId !== d.id;
     famId = d.id; famDoc = d.data();
     if (first) listen(); else render();
-  }, err => { $app.innerHTML = `<h1>돌봄 보호자</h1><p class="bad">불러오지 못했어요. (${esc(err.code)})</p>`; }));
+  }, err => { $app.innerHTML = `<h1>곁에 · 보호자</h1><p class="bad">불러오지 못했어요. (${esc(err.code)})</p>`; }));
 }
 
 const SOS_ON = false;   // 긴급 기능은 나중에 다시 정하기로 하고 꺼 둠

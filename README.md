@@ -1,4 +1,4 @@
-# 배터리 지킴이 (돌봄 앱)
+# 곁에 (돌봄 앱)
 
 - `latest.json`, `battery-keeper-*.apk`: 어르신 갤럭시 앱이 하루 한 번 확인하는 업데이트 파일
 - `index.html`, `app.js`, `config.js`: 보호자 웹 앱 (GitHub Pages)
