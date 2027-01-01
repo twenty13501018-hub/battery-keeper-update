@@ -198,11 +198,9 @@ function renderHome() {
 }
 
 function evHtml(e) {
-  const acked = !!e.ackAt;
   return `<div class="ev"><div class="row"><div class="grow"><div class="muted">${dayName(fromIso(e.date))} ${timeText(e.time)}</div><div class="t">${esc(e.title)}</div>
     ${e.place ? `<div class="muted">${esc(e.place)}</div>` : ""}</div>
-    <div style="text-align:right"><div class="${acked ? "good" : "warn"}" style="font-weight:700;font-size:14px">${acked ? "어르신 확인함 ✓" : "아직 확인 안 함"}</div>
-    <button class="small" data-edit="${esc(e.id)}">고치기</button></div></div></div>`;
+    <div style="text-align:right"><button class="small" data-edit="${esc(e.id)}">고치기</button></div></div></div>`;
 }
 
 function bindEvents() {
@@ -303,7 +301,6 @@ function renderEdit() {
     try {
       if (isNew) await addDoc(collection(db, "families", famId, "events"), { ...data, createdBy: me.uid });
       else {
-        if (data.date !== e.date || data.time !== e.time) data.ackAt = deleteField();  // 날짜가 바뀌면 다시 확인받는다
         await updateDoc(doc(db, "families", famId, "events", e.id), data);
       }
       view = "home"; render();
