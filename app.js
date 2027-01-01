@@ -130,6 +130,8 @@ function listen() {
   unsub.push(onSnapshot(doc(db, "families", famId, "status", "now"), s => { status = s.data() || {}; render(); }));
   // 지금 울리는 알람 (어르신 폰이 울리는 동안 올려요)
   unsub.push(onSnapshot(doc(db, "families", famId, "status", "ring"), s => { ring = s.data() || null; render(); }, () => {}));
+  // 오늘 모닝콜 기록 (잘 끄셨는지, 문자·전화·긴급이 있었는지)
+  unsub.push(onSnapshot(doc(db, "families", famId, "status", "morning"), s => { morning = s.data() || null; render(); }, () => {}));
   unsub.push(onSnapshot(collection(db, "families", famId, "events"), s => {
     events = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || "")));
     render();
@@ -158,6 +160,35 @@ function healthLevel(v) { if (!v) return null; const m = Math.max(v.sleep ?? 0, 
 const LV_TEXT = ["좋음", "보통", "안 좋음"], LV_CLASS = ["good", "warn", "bad"];
 
 // 지금 울리는 알람: 보호자가 끌 수 있어요
+// 오늘 모닝콜: 잘 끄셨는지, 문제가 있었는지
+let morning = null;
+function morningPanel() {
+  const t = today();
+  const m = morning && Number(morning.date) === t ? morning : null;
+  const todays = (status.today === t && Array.isArray(status.todayAlarms)) ? status.todayAlarms : [];
+  const nowHm = (() => { const d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); })();
+  if (!m) {
+    const missed = todays.filter(a => a < nowHm);
+    if (missed.length) return `<div class="mc warn"><div class="mt">오늘 모닝콜 기록이 없어요</div><div class="ms">${missed.join(", ")} 모닝콜이 있었는데 폰에서 기록이 오지 않았어요. 폰이 꺼졌거나 인터넷이 끊겼을 수 있어요.</div></div>`;
+    return `<div class="mc"><div class="mt">오늘 모닝콜</div><div class="ms">${todays.length ? "오늘 " + todays.join(", ") + "에 울려요" : "오늘은 모닝콜이 없어요"}</div></div>`;
+  }
+  const at = k => toDate(m[k]);
+  const st = at("startedAt"), en = at("endedAt"), sms = at("smsAt"), call = at("callAt"), callF = at("callFailAt"), sir = at("sirenAt"), sn = at("snoozedAt");
+  const problem = !!(sms || call || callF || sir) || m.endedBy === "family" || m.endedBy === "timeout";
+  let head, cls;
+  if (m.ringing) { head = sir ? "긴급 사이렌이 울리고 있어요" : `${m.alarm} 모닝콜이 울리는 중이에요`; cls = "bad"; }
+  else if (m.endedBy === "phone") { head = `${clock(en)}에 잘 끄셨어요`; cls = problem ? "warn" : "good"; }
+  else if (m.endedBy === "family") { head = `보호자가 ${clock(en)}에 껐어요`; cls = "warn"; }
+  else if (m.endedBy === "snooze") { head = `${clock(sn || en)}에 '다시 울리기'를 누르셨어요`; cls = "good"; }
+  else { head = `${m.alarm} 모닝콜이 끝났어요`; cls = "warn"; }
+  const steps = [[st, `${m.alarm} 모닝콜 울림`], [sms, "가족 문자 보냄"], [call, "보호자에게 자동 전화"], [callF, "자동 전화를 못 걸었어요 (전화 허용 필요)"], [sir, "긴급 사이렌"],
+    [en && !m.ringing ? en : null, m.endedBy === "phone" ? "어르신이 끄심" : m.endedBy === "family" ? "보호자가 끔" : m.endedBy === "snooze" ? "다시 울리기" : "끝남"]]
+    .filter(x => x[0]).sort((a, b) => a[0] - b[0]);
+  const loc = problem && m.lat != null ? `<a class="maplink" href="https://maps.google.com/?q=${Number(m.lat).toFixed(6)},${Number(m.lng).toFixed(6)}" target="_blank" rel="noopener">📍 어르신 위치 보기${m.locAt ? " (" + clock(toDate(m.locAt)) + " 기준)" : ""}</a>` : "";
+  return `<div class="mc ${cls}"><div class="mt">${cls === "good" ? "✓ " : ""}${head}</div>
+    ${steps.length > 1 || problem ? `<ol class="steps">${steps.map(x => `<li><b>${clock(x[0])}</b> ${x[1]}</li>`).join("")}</ol>` : ""}${loc}</div>`;
+}
+
 function ringBanner() {
   if (!ring || !ring.ringing || !ring.id) return "";
   const st = toDate(ring.startedAt), up = toDate(ring.updatedAt);
@@ -168,7 +199,7 @@ function ringBanner() {
   return `<div class="banner red" style="text-align:left">
     <div style="font-size:20px;font-weight:800">${ring.siren ? "긴급 사이렌이 울리고 있어요" : `지금 ${name}이 울리고 있어요`}</div>
     <div style="margin:6px 0 10px">${min != null ? `${min < 60 ? min + "분" : Math.floor(min / 60) + "시간 " + (min % 60) + "분"}째 안 끄셨어요` : ""}${stale ? " · 폰과 한동안 연결되지 않았어요" : ""}</div>
-    <button class="primary full" id="ringStop" ${sent ? "disabled" : ""} style="background:#fff;color:#c4001a;font-size:20px">${sent ? "끄라고 보냈어요. 몇 초 안에 꺼져요" : "알람 끄기"}</button>
+    <button class="primary full" id="ringStop" ${sent ? "disabled" : ""} style="background:#fff;color:#E03131;font-size:20px">${sent ? "끄라고 보냈어요. 몇 초 안에 꺼져요" : "알람 끄기"}</button>
   </div>`;
 }
 
@@ -188,6 +219,8 @@ function renderHome() {
   $app.innerHTML = `
     <div class="row"><h1 class="grow">${esc(seniorName())} 오늘</h1><span class="${seenH < 2 ? "good" : seenH < 6 ? "warn" : "bad"}" style="font-weight:700;font-size:15px">마지막 연결 ${ago(seen)}</span></div>
     ${ringBanner()}
+    <h2>오늘 모닝콜</h2>
+    ${morningPanel()}
     ${SOS_ON && sos && Date.now() - sos.getTime() < 864e5 ? `<div class="banner red">긴급 버튼을 누르셨어요 · ${clock(sos)} (${ago(sos)})</div>` : ""}
     ${seenH >= 6 ? `<div class="banner yellow">${Math.round(seenH)}시간 동안 폰과 연결되지 않았어요. 폰이 꺼졌거나 인터넷이 끊겼을 수 있어요.</div>` : ""}
     <div class="cards">
@@ -244,8 +277,8 @@ function renderCal() {
   for (let d = first; d < next; d++) {
     const evs = events.filter(e => e.date === iso(d));
     const sl = shiftLabel(shift, d), chg = !!(shift.over || {})[String(d)];
-    const bg = shift.pat ? (isWork(shift, d) ? "#eef3ff" : "#eaf6ee") : (d === t ? "#f3f3f3" : "transparent");
-    cells += `<div data-day="${d}" class="${d === selDay ? "sel" : ""}" style="background:${bg};${chg ? "box-shadow:inset 0 0 0 2px #e08a00" : ""}">${d - first + 1}${chg ? "★" : ""}${sl ? `<span style="display:block;font-size:12px;color:${chg ? "#e08a00" : isWork(shift, d) ? "#0b4fc4" : "#0a7d32"}">${sl}</span>` : ""}${evs.length ? `<span class="tag">${esc(evs[0].title.slice(0, 4))}${evs.length > 1 ? "+" : ""}</span>` : ""}</div>`;
+    const bg = shift.pat ? (isWork(shift, d) ? "#EEF4EC" : "#F3EFE3") : (d === t ? "#F3EFE3" : "transparent");
+    cells += `<div data-day="${d}" class="${d === selDay ? "sel" : ""}" style="background:${bg};${chg ? "box-shadow:inset 0 0 0 2px #E86A5A" : ""}">${d - first + 1}${chg ? "★" : ""}${sl ? `<span style="display:block;font-size:12px;color:${chg ? "#E86A5A" : isWork(shift, d) ? "#4A7A5E" : "#B0873A"}">${sl}</span>` : ""}${evs.length ? `<span class="tag">${esc(evs[0].title.slice(0, 4))}${evs.length > 1 ? "+" : ""}</span>` : ""}</div>`;
   }
   const dayEvs = events.filter(e => e.date === iso(selDay));
   const chgSel = !!(shift.over || {})[String(selDay)], wkSel = shift.pat ? isWork(shift, selDay) : false, future = selDay >= t;
@@ -253,12 +286,12 @@ function renderCal() {
   if (!rangeDraft) rangeDraft = { a: Math.max(selDay, t), b: Math.max(selDay, t) + 2, mode: 0 };
   $app.innerHTML = `
     <div class="row"><button class="small" id="back">‹ 돌아가기</button><h1 class="grow" style="text-align:center">${y}년 ${m}월</h1><button class="small" id="prev">‹</button><button class="small" id="next">›</button></div>
-    <div class="row"><button class="primary grow" id="addTop">+ 일정 넣기</button><button class="grow" id="shiftTop" style="background:#fff;border:2px solid #111">근무 패턴</button></div>
+    <div class="row"><button class="primary grow" id="addTop">+ 일정 넣기</button><button class="grow" id="shiftTop" style="background:#fff;border:2px solid #7FA88A;color:#4A7A5E">근무 패턴</button></div>
     <div class="cal">${cells}</div>
     <p class="muted">날짜를 누르면 그날 쉬기·일하기, 일정 넣기를 바로 할 수 있어요.${shift.pat ? " ★ = 바꾼 날" : ""}</p>
-    <div id="dayPanel" class="ev" style="border:2px solid #0b4fc4">
+    <div id="dayPanel" class="ev" style="border:2px solid #4A7A5E">
       <h2 style="margin-top:0">${dayName(selDay)}</h2>
-      ${shift.pat ? `<p style="font-weight:700;color:${chgSel ? "#e08a00" : wkSel ? "#0b4fc4" : "#0a7d32"}">${stText}</p>
+      ${shift.pat ? `<p style="font-weight:700;color:${chgSel ? "#E86A5A" : wkSel ? "#4A7A5E" : "#B0873A"}">${stText}</p>
         ${future ? `<div class="row"><button class="grow ${wkSel ? "primary" : ""}" id="dayW">${wkSel ? "✓ 일하는 날" : "일하는 날로"}</button><button class="grow ${!wkSel ? "ok" : ""}" id="dayO">${!wkSel ? "✓ 쉬는 날" : "쉬는 날로"}</button></div>
         ${chgSel ? `<button class="full" id="dayBack" style="margin-top:8px">원래대로 (${baseWork(shift, selDay) ? "일하는 날" : "쉬는 날"})</button>` : ""}
         <p class="muted">그날만 바뀌어요. 근무 순서는 밀리지 않고, '근무하는 날만' 모닝콜도 따라가요.</p>` : ""}`
@@ -348,7 +381,7 @@ function renderShift() {
   const custom = !PRESETS.some(p => p[0] === d.pat);
   const overs = Object.entries(d.over || {}).map(([k, v]) => [Number(k), v]).filter(([k]) => k >= t - 7).sort((a, b) => a[0] - b[0]);
   const preview = [...Array(14)].map((_, i) => { const x = t + i, w = isWork(d, x), chg = !!(d.over || {})[String(x)];
-    return `<div style="background:${w ? "#0b4fc4" : "#eaf6ee"};color:${w ? "#fff" : chg ? "#e08a00" : "#0a7d32"};border-radius:8px;padding:6px 0;text-align:center;font-size:13px;font-weight:700">${ymd(x)[2]}<br>${DOW[dowOf(x)]}<br>${shiftLabel(d, x)}</div>`; }).join("");
+    return `<div style="background:${w ? "#4A7A5E" : "#F3EFE3"};color:${w ? "#fff" : chg ? "#E86A5A" : "#B0873A"};border-radius:8px;padding:6px 0;text-align:center;font-size:13px;font-weight:700">${ymd(x)[2]}<br>${DOW[dowOf(x)]}<br>${shiftLabel(d, x)}</div>`; }).join("");
   $app.innerHTML = `
     <div class="row"><button class="small" id="back">‹ 돌아가기</button><h1 class="grow" style="text-align:center">${esc(seniorName())} 근무 패턴</h1></div>
     <h2>반복</h2>
@@ -358,7 +391,7 @@ function renderShift() {
       <div class="row" style="margin-top:8px"><button class="small" id="minus">하루 빼기</button><button class="small" id="plus">하루 더하기</button></div>` : ""}
     <h2>첫 근무일은 언제예요?</h2>
     <div class="row"><button class="small grow ${d.start === t ? "primary" : ""}" id="sToday">오늘</button><button class="small grow ${d.start === t + 1 ? "primary" : ""}" id="sTom">내일</button><input type="date" id="start" class="grow" style="width:auto" value="${iso(d.start)}"></div>
-    <div class="ev" style="border:2px solid #0b4fc4"><b>${dayName(d.start)}부터</b><br>${[...Array(6)].map((_, i) => { const x = d.start + i; return `${ymd(x)[1]}/${ymd(x)[2]}(${DOW[dowOf(x)]}) ${baseWork(d, x) ? "근무" : "휴무"}`; }).join(" · ")} …</div>
+    <div class="ev" style="border:2px solid #4A7A5E"><b>${dayName(d.start)}부터</b><br>${[...Array(6)].map((_, i) => { const x = d.start + i; return `${ymd(x)[1]}/${ymd(x)[2]}(${DOW[dowOf(x)]}) ${baseWork(d, x) ? "근무" : "휴무"}`; }).join(" · ")} …</div>
     <h2>바꾼 날 (휴가·대근)</h2>
     ${overs.length ? overs.map(([k, v]) => `<div class="ev row"><div class="grow"><b>${dayName(k)}</b> <span class="warn">${v === "O" ? "근무 → 휴가" : "휴무 → 근무"}</span></div><button class="small danger" data-del="${k}">지우기</button></div>`).join("") : `<p class="muted">없어요</p>`}
     <div class="row"><input type="date" id="odate" class="grow" style="width:auto"><button class="small" id="oadd">이날 바꾸기</button></div>
