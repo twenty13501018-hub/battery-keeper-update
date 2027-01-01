@@ -68,9 +68,8 @@ onAuthStateChanged(auth, user => {
 
 function showLogin() {
   $app.innerHTML = `
-    <h1>곁에 · 보호자</h1>
-    <p>어르신의 일정과 오늘 상태를 함께 보는 화면이에요.</p>
-    <button class="primary full" id="login">구글 계정으로 들어가기</button>
+    <div class="hero"><div class="logo">곁</div><h1>곁에 · 보호자</h1><p class="muted">어르신의 일정과 오늘 상태를 함께 보는 화면이에요.</p></div>
+    <button class="primary full big" id="login">구글 계정으로 들어가기</button>
     <p class="muted">아이폰은 사파리에서 공유 버튼 → '홈 화면에 추가'를 누르면 앱처럼 열 수 있어요.</p>`;
   document.getElementById("login").onclick = async () => {
     const p = new GoogleAuthProvider();
@@ -94,13 +93,13 @@ const SOS_ON = false;   // 긴급 기능은 나중에 다시 정하기로 하고
 // ---------- 짝 맺기 ----------
 function showPair(msg = "") {
   $app.innerHTML = `
-    <h1>어르신과 연결하기</h1>
-    <p>어르신 폰의 '가족 연결' → '연결 숫자 만들기'를 누르면 숫자 6개가 나와요.</p>
-    <label>어르신 폰의 숫자 6개</label><input id="code" inputmode="numeric" maxlength="7" placeholder="123 456">
+    <div class="hero"><div class="logo">곁</div><h1>어르신과 연결하기</h1></div>
+    <p class="muted">어르신 폰의 '가족 연결' → '연결 숫자 만들기'를 누르면 숫자 6개가 나와요.</p>
+    <label>어르신 폰의 숫자 6개</label><input id="code" class="codein" inputmode="numeric" maxlength="7" placeholder="123 456">
     <label>어르신 폰에 보일 내 이름</label><input id="name" maxlength="40" placeholder="예: 큰아들">
     <label>문자 받을 내 휴대폰 번호</label><input id="phone" inputmode="tel" maxlength="20" placeholder="010-1234-5678">
     <p class="muted">급한 일(모닝콜을 안 끄심)은 어르신 폰에서 이 번호로 문자가 가요.</p>
-    <button class="primary full" id="go">연결 요청 보내기</button>
+    <button class="primary full big" id="go">연결 요청 보내기</button>
     <p id="msg" class="${msg ? "warn" : "muted"}">${esc(msg)}</p>
     <button class="small" id="out">다른 계정으로 들어가기</button>`;
   document.getElementById("out").onclick = () => signOut(auth);
@@ -118,7 +117,7 @@ function showPair(msg = "") {
     if (exp && exp < Date.now()) { $m.textContent = "숫자를 만든 지 10분이 지났어요. 어르신 폰에서 '연결 숫자 만들기'를 다시 눌러 주세요."; return; }
     try {
       await setDoc(doc(db, "families", pc.data().fid, "requests", me.uid), { name: name.slice(0, 40), phone: phone.slice(0, 20), code, at: serverTimestamp() });
-      $app.innerHTML = `<h1>요청을 보냈어요</h1><p>어르신 폰에서 <b>'허락하기'</b>를 눌러 주시면 바로 연결돼요.</p><p class="muted">어르신 폰은 '가족 연결' 화면을 열어 두면 10초 안에 요청이 떠요.</p>`;
+      $app.innerHTML = `<div class="hero"><div class="logo">✓</div><h1>요청을 보냈어요</h1></div><p>어르신 폰에서 <b>'허락하기'</b>를 눌러 주시면 바로 연결돼요.</p><p class="muted">어르신 폰은 '가족 연결' 화면을 열어 두면 10초 안에 요청이 떠요.</p>`;
     } catch (e) {
       $m.textContent = "연결 요청을 보내지 못했어요. 숫자 시간이 막 지났을 수 있어요. 어르신 폰에서 숫자를 다시 만들어 주세요. (" + (e.code || e.message) + ")";
     }
@@ -199,7 +198,7 @@ function ringBanner() {
   return `<div class="banner red" style="text-align:left">
     <div style="font-size:20px;font-weight:800">${ring.siren ? "긴급 사이렌이 울리고 있어요" : `지금 ${name}이 울리고 있어요`}</div>
     <div style="margin:6px 0 10px">${min != null ? `${min < 60 ? min + "분" : Math.floor(min / 60) + "시간 " + (min % 60) + "분"}째 안 끄셨어요` : ""}${stale ? " · 폰과 한동안 연결되지 않았어요" : ""}</div>
-    <button class="primary full" id="ringStop" ${sent ? "disabled" : ""} style="background:#fff;color:#E03131;font-size:20px">${sent ? "끄라고 보냈어요. 몇 초 안에 꺼져요" : "알람 끄기"}</button>
+    <button class="primary full" id="ringStop" ${sent ? "disabled" : ""} style="background:#fff;color:#E03131;font-size:20px;border:2px solid #F3B9AF">${sent ? "끄라고 보냈어요. 몇 초 안에 꺼져요" : "알람 끄기"}</button>
   </div>`;
 }
 
@@ -217,24 +216,25 @@ function renderHome() {
   const members = Object.entries(famDoc?.memberNames || {}).filter(([k]) => k !== famId).map(([, v]) => v);
 
   $app.innerHTML = `
-    <div class="row"><h1 class="grow">${esc(seniorName())} 오늘</h1><span class="${seenH < 2 ? "good" : seenH < 6 ? "warn" : "bad"}" style="font-weight:700;font-size:15px">마지막 연결 ${ago(seen)}</span></div>
+    <div class="brand">곁에 · 보호자</div>
+    <div class="row"><h1 class="grow">${esc(seniorName())} 오늘</h1><span class="pill ${seenH < 2 ? "good" : seenH < 6 ? "warn" : "bad"}">마지막 연결 ${ago(seen)}</span></div>
     ${ringBanner()}
     <h2>오늘 모닝콜</h2>
     ${morningPanel()}
     ${SOS_ON && sos && Date.now() - sos.getTime() < 864e5 ? `<div class="banner red">긴급 버튼을 누르셨어요 · ${clock(sos)} (${ago(sos)})</div>` : ""}
     ${seenH >= 6 ? `<div class="banner yellow">${Math.round(seenH)}시간 동안 폰과 연결되지 않았어요. 폰이 꺼졌거나 인터넷이 끊겼을 수 있어요.</div>` : ""}
     <div class="cards">
-      <div class="card"><div class="k">배터리</div><div class="v ${status.battery <= 15 ? "bad" : status.battery <= 30 ? "warn" : "good"}">${status.battery ?? "-"}%</div><div class="s">${status.charging ? "충전 중" : "충전 안 함"}</div></div>
-      <div class="card"><div class="k">모닝콜</div><div class="v ${mAck && dayOf(mAck) === t ? "good" : "warn"}">${mAck && dayOf(mAck) === t ? clock(mAck) + " 끔" : "오늘 기록 없음"}</div><div class="s">${nextM ? "다음 " + dayName(dayOf(nextM)) + " " + clock(nextM) : "모닝콜 없음"}</div></div>
-      <div class="card"><div class="k">두뇌 게임</div><div class="v ${status.gameToday && status.today === t ? "good" : "warn"}">${status.gameToday && status.today === t ? "했어요" : "아직"}</div><div class="s">저녁에 알림이 가요</div></div>
+      <div class="card"><div class="ic">🔋</div><div class="k">배터리</div><div class="v ${status.battery <= 15 ? "bad" : status.battery <= 30 ? "warn" : "good"}">${status.battery ?? "-"}%</div><div class="s">${status.charging ? "충전 중" : "충전 안 함"}</div></div>
+      <div class="card"><div class="ic">⏰</div><div class="k">모닝콜</div><div class="v ${mAck && dayOf(mAck) === t ? "good" : "warn"}">${mAck && dayOf(mAck) === t ? clock(mAck) + " 끔" : "오늘 기록 없음"}</div><div class="s">${nextM ? "다음 " + dayName(dayOf(nextM)) + " " + clock(nextM) : "모닝콜 없음"}</div></div>
+      <div class="card"><div class="ic">🧩</div><div class="k">두뇌 게임</div><div class="v ${status.gameToday && status.today === t ? "good" : "warn"}">${status.gameToday && status.today === t ? "했어요" : "아직"}</div><div class="s">저녁에 알림이 가요</div></div>
     </div>
     <h2>근무 패턴</h2>
-    <div class="row"><div class="grow">${shift.pat ? `${esc(shiftName(shift.pat))} · 오늘은 <b class="${isWork(shift, t) ? "" : "good"}">${isWork(shift, t) ? "근무" : "쉬는 날"}</b>` : `<span class="muted">정하면 '근무하는 날만' 모닝콜이 따라가요</span>`}</div><button class="small" id="shiftBtn">${shift.pat ? "바꾸기" : "정하기"}</button></div>
+    <div class="ev row"><div class="ic sm">💼</div><div class="grow">${shift.pat ? `${esc(shiftName(shift.pat))} · 오늘은 <b class="${isWork(shift, t) ? "" : "good"}">${isWork(shift, t) ? "근무" : "쉬는 날"}</b>` : `<span class="muted">정하면 '근무하는 날만' 모닝콜이 따라가요</span>`}</div><button class="small" id="shiftBtn">${shift.pat ? "바꾸기" : "정하기"}</button></div>
     <div class="row"><h2 class="grow">다가오는 일정</h2><button class="small primary" id="add">+ 일정 추가</button></div>
     ${upcoming.length ? upcoming.map(evHtml).join("") : `<p class="muted">다가오는 일정이 없어요.</p>`}
-    <button class="full" id="cal">달력으로 보기</button>
+    <button class="primary full big" id="cal">📅 달력으로 보기</button>
     <h2>연결된 가족</h2>
-    <p>${members.length ? members.map(esc).join(", ") : "-"}</p>
+    ${members.length ? members.map(n => `<div class="ev row"><div class="ic sm">👤</div><div class="grow t">${esc(n)}</div></div>`).join("") : `<p class="muted">-</p>`}
     <div class="row"><button class="small" id="out">로그아웃</button><button class="small danger" id="leave">연결 끊기</button></div>
     <p class="muted">어르신 앱 버전 ${esc(status.version || "-")}</p>`;
   const rs0 = document.getElementById("ringStop");
@@ -258,7 +258,7 @@ function renderHome() {
 }
 
 function evHtml(e) {
-  return `<div class="ev"><div class="row"><div class="grow"><div class="muted">${dayName(fromIso(e.date))} ${timeText(e.time)}</div><div class="t">${esc(e.title)}</div>
+  return `<div class="ev"><div class="row"><div class="ic sm">📅</div><div class="grow"><div class="when">${dayName(fromIso(e.date))} ${timeText(e.time)}</div><div class="t">${esc(e.title)}</div>
     ${e.place ? `<div class="muted">${esc(e.place)}</div>` : ""}</div>
     <div style="text-align:right"><button class="small" data-edit="${esc(e.id)}">고치기</button></div></div></div>`;
 }
@@ -285,11 +285,12 @@ function renderCal() {
   const stText = !shift.pat ? "" : chgSel ? (wkSel ? "원래 쉬는 날인데 일하는 날로 바꿨어요" : "원래 일하는 날인데 쉬는 날로 바꿨어요") : (wkSel ? "근무하는 날이에요" : "쉬는 날이에요");
   if (!rangeDraft) rangeDraft = { a: Math.max(selDay, t), b: Math.max(selDay, t) + 2, mode: 0 };
   $app.innerHTML = `
-    <div class="row"><button class="small" id="back">‹ 돌아가기</button><h1 class="grow" style="text-align:center">${y}년 ${m}월</h1><button class="small" id="prev">‹</button><button class="small" id="next">›</button></div>
-    <div class="row"><button class="primary grow" id="addTop">+ 일정 넣기</button><button class="grow" id="shiftTop" style="background:#fff;border:2px solid #7FA88A;color:#4A7A5E">근무 패턴</button></div>
+    <button class="back" id="back">‹ 돌아가기</button>
+    <div class="row"><h1 class="grow">${y}년 ${m}월</h1><button class="nav" id="prev">‹</button><button class="nav" id="next">›</button></div>
+    <div class="row"><button class="primary grow" id="addTop">+ 일정 넣기</button><button class="outline grow" id="shiftTop">근무 패턴</button></div>
     <div class="cal">${cells}</div>
     <p class="muted">날짜를 누르면 그날 쉬기·일하기, 일정 넣기를 바로 할 수 있어요.${shift.pat ? " ★ = 바꾼 날" : ""}</p>
-    <div id="dayPanel" class="ev" style="border:2px solid #4A7A5E">
+    <div id="dayPanel" class="ev panel">
       <h2 style="margin-top:0">${dayName(selDay)}</h2>
       ${shift.pat ? `<p style="font-weight:700;color:${chgSel ? "#E86A5A" : wkSel ? "#4A7A5E" : "#B0873A"}">${stText}</p>
         ${future ? `<div class="row"><button class="grow ${wkSel ? "primary" : ""}" id="dayW">${wkSel ? "✓ 일하는 날" : "일하는 날로"}</button><button class="grow ${!wkSel ? "ok" : ""}" id="dayO">${!wkSel ? "✓ 쉬는 날" : "쉬는 날로"}</button></div>
@@ -335,7 +336,8 @@ function renderEdit() {
   const isNew = !e.id;
   const ck = (k, def) => (e[k] ?? def) ? "checked" : "";
   $app.innerHTML = `
-    <h1>${isNew ? "일정 추가" : "일정 고치기"}</h1>
+    <button class="back" id="back0">‹ 돌아가기</button>
+    <h1>${isNew ? "일정 넣기" : "일정 고치기"}</h1>
     <label>무엇</label><input id="title" maxlength="40" placeholder="예: 서울내과 정기 검진" value="${esc(e.title)}">
     <label>날짜</label><input id="date" type="date" value="${esc(e.date || iso(today() + 1))}">
     <label>시간 (없으면 비워 두세요)</label><input id="time" type="time" value="${esc(e.time)}">
@@ -348,12 +350,13 @@ function renderEdit() {
     <label class="check"><input type="checkbox" id="rem2h" ${ck("rem2h", true)}>2시간 전</label>
     <label class="check"><input type="checkbox" id="famSms" ${ck("famSms", false)}>전날 저녁 가족 모두에게 문자</label>
     <p class="muted">어르신 폰에는 30분 안에 나타나요. 급한 일은 전화가 좋아요.</p>
-    <button class="primary full" id="save">${isNew ? "저장하고 어르신 폰에 보내기" : "고친 내용 저장"}</button>
+    <button class="primary full big" id="save">${isNew ? "저장하고 어르신 폰에 보내기" : "고친 내용 저장"}</button>
     <p id="msg" class="bad"></p>
-    <div class="row" style="margin-top:12px">${isNew ? "" : `<button class="danger" id="del">이 일정 지우기</button>`}<button id="cancel">취소</button></div>`;
+    <div class="row" style="margin-top:12px">${isNew ? "" : `<button class="danger grow" id="del">이 일정 지우기</button>`}<button class="outline grow" id="cancel">취소</button></div>`;
   const v = id => document.getElementById(id).value.trim();
   const c = id => document.getElementById(id).checked;
   document.getElementById("cancel").onclick = () => { view = "home"; render(); };
+  document.getElementById("back0").onclick = () => { view = "home"; render(); };
   document.getElementById("save").onclick = async () => {
     const data = { title: v("title"), date: v("date"), time: v("time"), place: v("place"), bring: v("bring"), companion: v("companion"),
       remEve: c("remEve"), remMorning: c("remMorning"), rem2h: c("rem2h"), famSms: c("famSms"), updatedAt: serverTimestamp(), updatedBy: me.uid };
@@ -381,9 +384,10 @@ function renderShift() {
   const custom = !PRESETS.some(p => p[0] === d.pat);
   const overs = Object.entries(d.over || {}).map(([k, v]) => [Number(k), v]).filter(([k]) => k >= t - 7).sort((a, b) => a[0] - b[0]);
   const preview = [...Array(14)].map((_, i) => { const x = t + i, w = isWork(d, x), chg = !!(d.over || {})[String(x)];
-    return `<div style="background:${w ? "#4A7A5E" : "#F3EFE3"};color:${w ? "#fff" : chg ? "#E86A5A" : "#B0873A"};border-radius:8px;padding:6px 0;text-align:center;font-size:13px;font-weight:700">${ymd(x)[2]}<br>${DOW[dowOf(x)]}<br>${shiftLabel(d, x)}</div>`; }).join("");
+    return `<div style="background:${w ? "#4A7A5E" : "#F3EFE3"};color:${w ? "#fff" : chg ? "#E86A5A" : "#B0873A"};border-radius:12px;padding:6px 0;text-align:center;font-size:13px;font-weight:700">${ymd(x)[2]}<br>${DOW[dowOf(x)]}<br>${shiftLabel(d, x)}</div>`; }).join("");
   $app.innerHTML = `
-    <div class="row"><button class="small" id="back">‹ 돌아가기</button><h1 class="grow" style="text-align:center">${esc(seniorName())} 근무 패턴</h1></div>
+    <button class="back" id="back">‹ 돌아가기</button>
+    <h1>${esc(seniorName())} 근무 패턴</h1>
     <h2>반복</h2>
     <div class="cards">${PRESETS.map(([p, n]) => `<button class="${d.pat === p ? "primary" : ""}" data-p="${p}">${n}</button>`).join("")}<button class="${custom ? "primary" : ""}" data-p="custom">직접 만들기</button></div>
     ${custom ? `<p class="muted">한 바퀴 ${d.pat.length}일 · 칸을 누르면 근무와 휴무가 바뀌어요</p>
@@ -391,13 +395,13 @@ function renderShift() {
       <div class="row" style="margin-top:8px"><button class="small" id="minus">하루 빼기</button><button class="small" id="plus">하루 더하기</button></div>` : ""}
     <h2>첫 근무일은 언제예요?</h2>
     <div class="row"><button class="small grow ${d.start === t ? "primary" : ""}" id="sToday">오늘</button><button class="small grow ${d.start === t + 1 ? "primary" : ""}" id="sTom">내일</button><input type="date" id="start" class="grow" style="width:auto" value="${iso(d.start)}"></div>
-    <div class="ev" style="border:2px solid #4A7A5E"><b>${dayName(d.start)}부터</b><br>${[...Array(6)].map((_, i) => { const x = d.start + i; return `${ymd(x)[1]}/${ymd(x)[2]}(${DOW[dowOf(x)]}) ${baseWork(d, x) ? "근무" : "휴무"}`; }).join(" · ")} …</div>
+    <div class="ev panel"><b>${dayName(d.start)}부터</b><br>${[...Array(6)].map((_, i) => { const x = d.start + i; return `${ymd(x)[1]}/${ymd(x)[2]}(${DOW[dowOf(x)]}) ${baseWork(d, x) ? "근무" : "휴무"}`; }).join(" · ")} …</div>
     <h2>바꾼 날 (휴가·대근)</h2>
     ${overs.length ? overs.map(([k, v]) => `<div class="ev row"><div class="grow"><b>${dayName(k)}</b> <span class="warn">${v === "O" ? "근무 → 휴가" : "휴무 → 근무"}</span></div><button class="small danger" data-del="${k}">지우기</button></div>`).join("") : `<p class="muted">없어요</p>`}
     <div class="row"><input type="date" id="odate" class="grow" style="width:auto"><button class="small" id="oadd">이날 바꾸기</button></div>
     <h2>2주 미리 보기</h2>
     <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px">${preview}</div>
-    <button class="primary full" id="save" style="margin-top:16px">저장하고 어르신 폰에 보내기</button>
+    <button class="primary full big" id="save" style="margin-top:16px">저장하고 어르신 폰에 보내기</button>
     ${shift.pat ? `<button class="danger full" id="clear" style="margin-top:8px">근무 패턴 지우기</button>` : ""}
     <p class="muted">어르신 폰의 '근무하는 날만' 모닝콜이 이 패턴을 따라요. 폰에는 30분 안에 반영돼요.</p>
     <p id="msg" class="bad"></p>`;
